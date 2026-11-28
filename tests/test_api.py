@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import sys
+import traceback
 import types
 from pathlib import Path
 
@@ -174,3 +176,79 @@ async def test_power_on_sets_supervisor_mode(env):
     await client.async_set_power(True)
     assert fake.regs[224] == 0
     assert not fake.regs[201] & 0x80
+
+
+async def _wait_reset_seen(client) -> None:
+    """Give the event loop time to deliver the RST to the client socket."""
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+        reader = client.modbus._reader
+        if reader is None or reader.exception() is not None or reader.at_eof():
+            return
+
+
+@pytest.mark.parametrize("framing", ["tcp", "rtu"])
+async def test_recovers_from_reset_after_timeout(framing):
+    """Timeout (dirty connection), then the gateway resets the socket.
+
+    Up to 0.4.0 the broken StreamReader re-raised its stored exception at
+    every poll and the connection was never reopened (27/11 incident).
+    """
+    fake = FakeClima()
+    fake.framing = framing
+    await fake.start()
+    client = api.ClimaClient(
+        modbus.ModbusTcpClient(
+            "127.0.0.1", fake.port, timeout=0.3, retries=0, framing=framing
+        ),
+        1,
+    )
+    try:
+        await client.async_validate()
+        fake.drop_next = 1
+        with pytest.raises(modbus.ModbusTimeoutError):
+            await client.async_validate()
+        assert client.modbus._dirty
+        fake.reset_connections()
+        await _wait_reset_seen(client)
+        # What the 27/11 log shows: the reader holds a ConnectionResetError
+        # (asyncio stores it when the socket errors while not being read).
+        reader = client.modbus._reader
+        if reader is not None and reader.exception() is None:
+            reader.set_exception(ConnectionResetError(104, "Connection reset by peer"))
+        before = fake.connections
+        await client.async_validate()  # reconnects instead of failing forever
+        assert fake.connections == before + 1
+    finally:
+        await client.async_close()
+        await fake.stop()
+
+
+async def test_errors_are_fresh_and_do_not_grow():
+    """Repeated failures must not re-raise (and grow) the same exception."""
+    fake = FakeClima()
+    await fake.start()
+    client = api.ClimaClient(
+        modbus.ModbusTcpClient("127.0.0.1", fake.port, timeout=0.3, retries=0), 1
+    )
+    await client.async_validate()
+    fake.drop_next = 1
+    with pytest.raises(modbus.ModbusTimeoutError):
+        await client.async_validate()  # connection now "dirty"
+    fake.reset_connections()
+    await fake.stop()  # gateway gone: every poll fails
+    await _wait_reset_seen(client)
+    reader = client.modbus._reader
+    if reader is not None and reader.exception() is None:
+        reader.set_exception(ConnectionResetError(104, "Connection reset by peer"))
+    errors, sizes = [], []
+    for _ in range(5):
+        with pytest.raises(modbus.ModbusError) as exc:
+            await client.async_validate()
+        errors.append(exc.value)
+        sizes.append(len(traceback.format_exception(exc.value)))
+    assert len({id(e) for e in errors}) == len(errors)
+    assert all(e.__cause__ is None and e.__suppress_context__ for e in errors)
+    assert max(sizes) == min(sizes)
+    assert client.modbus._writer is None
+    await client.async_close()

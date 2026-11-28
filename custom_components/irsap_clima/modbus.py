@@ -98,6 +98,7 @@ class ModbusTcpClient:
 
         RTU frames carry no transaction id, so a late answer could be taken
         for the answer to the next request: wait longer for it to arrive.
+        Socket errors propagate to the caller, which closes the connection.
         """
         assert self._reader is not None
         quiet = self._timeout if self.framing == FRAMING_RTU else 0.2
@@ -107,10 +108,19 @@ class ModbusTcpClient:
             except TimeoutError:
                 break
             if not data:  # connection closed by the gateway
-                await self.close()
-                break
+                raise ConnectionError("connection closed by the gateway")
             _LOGGER.debug("Discarded %s stale bytes", len(data))
         self._dirty = False
+
+    def _usable(self) -> bool:
+        """Whether the open connection can still carry a request."""
+        if self._writer is None or self._reader is None:
+            return False
+        return not (
+            self._writer.is_closing()
+            or self._reader.at_eof()
+            or self._reader.exception() is not None
+        )
 
     async def _connect(self) -> None:
         _LOGGER.debug("Connecting to %s:%s", self.host, self.port)
@@ -119,48 +129,66 @@ class ModbusTcpClient:
                 asyncio.open_connection(self.host, self.port), self._timeout
             )
         except (OSError, TimeoutError) as err:
+            self._reader = self._writer = None
             raise ModbusConnectionError(
-                f"Cannot connect to {self.host}:{self.port}: {err}"
-            ) from err
+                f"Cannot connect to {self.host}:{self.port}: {err!r}"
+            ) from None
 
     async def close(self) -> None:
-        """Close the connection."""
-        if self._writer is not None:
-            self._writer.close()
-            try:
-                await self._writer.wait_closed()
-            except OSError:
-                pass
+        """Close the connection; the next request opens a new one."""
+        writer = self._writer
         self._reader = self._writer = None
+        self._dirty = False
+        if writer is None:
+            return
+        try:
+            writer.close()
+            await asyncio.wait_for(writer.wait_closed(), 1)
+        except Exception as err:  # noqa: BLE001 - the socket is gone anyway
+            _LOGGER.debug("Ignoring error while closing the connection: %r", err)
 
     async def _transaction(self, unit: int, pdu: bytes) -> bytes:
-        """Send a PDU and return the response PDU (without unit id)."""
-        last_err: Exception | None = None
+        """Send a PDU and return the response PDU (without unit id).
+
+        Any socket error closes the connection, so that the next request
+        starts from a fresh one: a broken StreamReader keeps its exception
+        and would raise it again forever.  Errors are reported as new
+        ModbusError instances without chaining, so that no exception object
+        is raised more than once.
+        """
+        last_err: BaseException | None = None
         connected = False
         for attempt in range(self._retries + 1):
-            if self._writer is not None and self._dirty:
-                await self._drain()
-            if self._writer is None:
-                await self._connect()
-            connected = True
-            assert self._reader is not None and self._writer is not None
             try:
+                if self._writer is not None and not self._usable():
+                    await self.close()
+                if self._writer is not None and self._dirty:
+                    await self._drain()
+                if self._writer is None:
+                    await self._connect()
+                connected = True
                 if self.framing == FRAMING_RTU:
                     body = await self._exchange_rtu(unit, pdu)
                 else:
                     body = await self._exchange_tcp(unit, pdu)
+            except ModbusConnectionError as err:
+                # Nothing listening: retrying at once would not help.
+                raise ModbusConnectionError(str(err)) from None
             except TimeoutError as err:
                 # The gateway is still connected but the unit did not answer
                 # (or answered late).  Keep the socket: some gateways accept a
                 # single client and refuse new connections for minutes after
-                # one is closed.  A late answer is discarded by its tid.
+                # one is closed.  A late answer is discarded before the next
+                # request.
                 last_err = err
                 self._dirty = True
                 _LOGGER.debug(
                     "Modbus attempt %s timed out (unit %s)", attempt + 1, unit
                 )
                 continue
-            except (OSError, asyncio.IncompleteReadError) as err:
+            except (OSError, EOFError, ValueError, RuntimeError) as err:
+                # Includes asyncio.IncompleteReadError (an EOFError) and
+                # ConnectionResetError (an OSError).
                 last_err = err
                 await self.close()
                 _LOGGER.debug("Modbus attempt %s failed: %r", attempt + 1, err)
@@ -174,7 +202,7 @@ class ModbusTcpClient:
         raise error(
             f"No answer from unit {unit} via {self.host}:{self.port}: "
             f"{type(last_err).__name__} {last_err}"
-        )
+        ) from None
 
     async def _exchange_tcp(self, unit: int, pdu: bytes) -> bytes:
         assert self._reader is not None and self._writer is not None

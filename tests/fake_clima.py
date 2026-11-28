@@ -57,6 +57,12 @@ class FakeClima:
         self.server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
         self.port = self.server.sockets[0].getsockname()[1]
 
+    def reset_connections(self) -> None:
+        """Abort every client connection with a TCP reset (gateway glitch)."""
+        for writer in list(self._writers):
+            writer.transport.abort()
+        self._writers.clear()
+
     async def stop(self) -> None:
         if self.server:
             self.server.close()

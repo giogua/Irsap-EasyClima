@@ -47,11 +47,19 @@ class IrsapClimaCoordinator(DataUpdateCoordinator[ClimaData]):
         try:
             data = await self.client.async_get_data()
         except ModbusError as err:
-            raise UpdateFailed(f"Cannot read the CLIMA unit: {err}") from err
+            raise UpdateFailed(f"Cannot read the CLIMA unit: {err}") from None
+        except Exception as err:  # noqa: BLE001
+            # Never let an unexpected error keep a broken connection alive.
+            await self.client.async_close()
+            raise UpdateFailed(
+                f"Unexpected error reading the CLIMA unit: {err!r}"
+            ) from None
         try:
             await self._async_regulate(data)
-        except ModbusError as err:
+        except Exception as err:  # noqa: BLE001
             # The state was read fine; the next poll retries the regulation.
+            if not isinstance(err, ModbusError):
+                await self.client.async_close()
             _LOGGER.warning("CLIMA fan regulation failed: %s", err)
         return data
 
