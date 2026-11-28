@@ -26,6 +26,12 @@ SEASON_TO_HVAC = {
 }
 HVAC_TO_SEASON = {v: k for k, v in SEASON_TO_HVAC.items()}
 
+# Home Assistant 2026.11 renamed the temperature members of ClimateEntity
+# (native_current_temperature, native_target_temperature,
+# _attr_native_temperature_unit); the old names stop working in 2027.11.
+# Provide whichever API the running version has.
+NATIVE_TEMPERATURE_API = hasattr(ClimateEntity, "native_current_temperature")
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -41,7 +47,10 @@ class IrsapClimaThermostat(IrsapClimaEntity, ClimateEntity):
 
     _attr_name = None  # the device name
     _attr_translation_key = "clima"
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    if NATIVE_TEMPERATURE_API:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:  # Home Assistant < 2026.11
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.HEAT_COOL]
     _attr_fan_modes = list(PROGRAMS.values())
@@ -55,15 +64,20 @@ class IrsapClimaThermostat(IrsapClimaEntity, ClimateEntity):
     def __init__(self, coordinator: IrsapClimaCoordinator) -> None:
         super().__init__(coordinator, "climate")
 
-    @property
-    def current_temperature(self) -> float | None:
+    def _air_temperature(self) -> float | None:
         """Air temperature."""
         return self.coordinator.data.air_temperature
 
-    @property
-    def target_temperature(self) -> float | None:
+    def _setpoint(self) -> float | None:
         """Set point."""
         return self.coordinator.data.setpoint
+
+    if NATIVE_TEMPERATURE_API:
+        native_current_temperature = property(_air_temperature)
+        native_target_temperature = property(_setpoint)
+    else:  # Home Assistant < 2026.11
+        current_temperature = property(_air_temperature)
+        target_temperature = property(_setpoint)
 
     @property
     def min_temp(self) -> float:

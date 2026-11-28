@@ -258,3 +258,20 @@ async def test_fan_regulation(hass: HomeAssistant, fake: FakeClima) -> None:
     )
     assert fake.regs[267] == fake.regs[268] == 20
     assert hass.states.get("climate.clima").attributes["fan_target"] == 20
+
+
+def test_climate_uses_the_running_temperature_api() -> None:
+    """No deprecated temperature members on Home Assistant >= 2026.11."""
+    from custom_components.irsap_clima import climate
+
+    members = vars(climate.IrsapClimaThermostat).keys()
+    old = {"current_temperature", "target_temperature", "_attr_temperature_unit"}
+    new = {
+        "native_current_temperature",
+        "native_target_temperature",
+        "_attr_native_temperature_unit",
+    }
+    if climate.NATIVE_TEMPERATURE_API:
+        assert new <= members and not old & members
+    else:
+        assert old <= members and not new & members
