@@ -14,7 +14,8 @@ Each unit becomes **one device** with a thermostat entity and its sensors.
 
 | Platform | Entity | Notes |
 |---|---|---|
-| climate | the unit | off / heat / cool / heat-cool (automatic season), set point, fan program (auto, silent, night, max) as fan modes, current action |
+| climate | the unit | off / heat / cool / heat-cool (automatic season), set point, fan program (auto, silent, night, max) as fan modes, current action; current temperature from the external sensor when one is configured |
+| fan | Forced run | on/off and speed preset (night, min, medium, max): the unit runs regardless of the temperature |
 | sensor | Air temperature, Water temperature (H2), Fan speed (%) | |
 | sensor | Water temperature H4 | 4-pipe units only, disabled by default |
 | sensor | Effective set point, Fan operating hours, Alarms | diagnostic |
@@ -55,6 +56,31 @@ The fan modes of the thermostat are the unit programs (stored on the unit, regis
 
 All speeds are configurable in the integration options. When the unit is switched off the speed is set to 20 %, as the EasyClima controller does.
 
+## External temperature sensor
+
+By default the unit regulates on its own AIR probe (return air). In the integration options you can choose any Home Assistant temperature sensor instead (*Room temperature sensor*; leave it empty to go back to the AIR probe).
+
+The board can only regulate on its own probe, so the integration shifts the set point written to the unit by the difference between the two temperatures:
+
+`unit set point = your set point + (AIR probe − external sensor)`
+
+The unit then sees the same distance from the set point as the room does, and keeps its own logic (hysteresis, valves, air sampling). The thermostat shows the external temperature and your set point; the attributes `unit_setpoint` and `unit_air_temperature` show what the unit actually uses. To limit the writes to the unit, its set point is rounded to steps of 0.5 °C, clamped to its limits (registers 202/203) and rewritten only when the exact compensated value moves at least 0.35 °C away from it (a margin over half a step, so it does not flip between two steps at every refresh).
+
+If the external sensor becomes unavailable (or the AIR probe is in alarm) the unit goes back to its own probe with your set point, and follows the sensor again when it returns.
+
+## Forced run
+
+The **Forced run** fan entity makes the unit run regardless of the temperature, at a fixed speed chosen with its preset:
+
+| Preset | Speed |
+|---|---|
+| night | the night speed (default 20 %) |
+| min | default 35 % |
+| medium | default 60 % (preset used when none is chosen) |
+| max | the max speed (default 100 %) |
+
+During a forced run the integration puts the unit set point at the limit of the season (maximum when heating, minimum when cooling; with the automatic season the direction comes from the active mode or the water temperature), so the thermal demand never ends. Switching the forced run off restores your set point and the normal regulation; if the forced run had switched the unit on, the unit goes back to standby. Switching the unit off from the thermostat also ends the forced run. The state survives a Home Assistant restart.
+
 ## Installation (HACS)
 
 1. HACS → ⋮ → *Custom repositories* → `https://github.com/giogua/Irsap-EasyClima`, category **Integration**.
@@ -75,7 +101,7 @@ All speeds are configurable in the integration options. When the unit is switche
 | 201 | R/W | bit0-1 program (0 auto, 1 silent, 2 night, 3 max), bit4 keyboard lock, bit7 standby; bits 8-15 reserved |
 | 202 / 203 | R/W | set point limits, ×0.1 °C |
 | 222 | R/W | fan working hours |
-| 231 | R/W | set point, ×0.1 °C |
+| 231 | R/W | set point, ×0.1 °C (shifted by the integration with an external sensor or during a forced run) |
 | 233 | R/W | season: 0 auto, 3 winter, 5 summer |
 | 224 | R/W | 0 = fan speed from the supervisor; with other values the unit stays in standby (written 0 when switching on) |
 | 267 / 268 | R/W | fan speed % during thermal demand, written by the supervisor (both with the same value) |

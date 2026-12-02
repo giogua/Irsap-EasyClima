@@ -29,5 +29,5 @@ jobs:
           python-version: "3.13"
       - run: pip install pytest-homeassistant-custom-component
       # The Home Assistant plugin blocks sockets: the client tests need them.
-      - run: pytest -q -p no:homeassistant -p no:pytest_homeassistant_custom_component tests/test_api.py tests/test_fan.py
+      - run: pytest -q -p no:homeassistant -p no:pytest_homeassistant_custom_component tests/test_api.py tests/test_regulation.py
       - run: PYTHONPATH=. pytest -q -p no:cacheprovider -o asyncio_mode=auto tests/ha

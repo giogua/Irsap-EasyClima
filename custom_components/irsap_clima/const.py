@@ -33,3 +33,19 @@ DEFAULT_FAN_SILENT: Final = 35
 DEFAULT_FAN_NIGHT: Final = 20
 DEFAULT_FAN_MAX: Final = 100
 FAN_OFF: Final = 20  # written when the unit is switched off, like the EasyClima panel
+
+# Forced run: the unit runs regardless of the thermal demand, at a preset speed
+CONF_FAN_FORCED_MIN: Final = "fan_forced_min"
+CONF_FAN_FORCED_MEDIUM: Final = "fan_forced_medium"
+DEFAULT_FAN_FORCED_MIN: Final = 35
+DEFAULT_FAN_FORCED_MEDIUM: Final = 60
+FORCED_PRESETS: Final = ("night", "min", "medium", "max")
+DEFAULT_FORCED_PRESET: Final = "medium"
+
+# External room temperature sensor (config entry option, entity id)
+CONF_TEMPERATURE_SENSOR: Final = "temperature_sensor"
+# The compensated set point is written in steps of SETPOINT_STEP and only
+# once the exact value is SETPOINT_DEADBAND away from the unit one (a margin
+# over half a step, so it does not flip between two steps at every poll), °C
+SETPOINT_STEP: Final = 0.5
+SETPOINT_DEADBAND: Final = 0.35

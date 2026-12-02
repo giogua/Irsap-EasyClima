@@ -6,10 +6,13 @@ import logging
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -20,15 +23,20 @@ from .const import (
     CONF_FAN_AUTO_BAND,
     CONF_FAN_AUTO_MAX,
     CONF_FAN_AUTO_MIN,
+    CONF_FAN_FORCED_MEDIUM,
+    CONF_FAN_FORCED_MIN,
     CONF_FAN_MAX,
     CONF_FAN_NIGHT,
     CONF_FAN_SILENT,
     CONF_FRAMING,
     CONF_SCAN_INTERVAL,
+    CONF_TEMPERATURE_SENSOR,
     CONF_UNIT,
     DEFAULT_FAN_AUTO_BAND,
     DEFAULT_FAN_AUTO_MAX,
     DEFAULT_FAN_AUTO_MIN,
+    DEFAULT_FAN_FORCED_MEDIUM,
+    DEFAULT_FAN_FORCED_MIN,
     DEFAULT_FAN_MAX,
     DEFAULT_FAN_NIGHT,
     DEFAULT_FAN_SILENT,
@@ -188,9 +196,13 @@ class IrsapClimaConfigFlow(ConfigFlow, domain=DOMAIN):
 
 PERCENT = vol.All(vol.Coerce(int), vol.Range(min=10, max=100))
 
+TEMPERATURE_SENSOR_SELECTOR = EntitySelector(
+    EntitySelectorConfig(domain="sensor", device_class=SensorDeviceClass.TEMPERATURE)
+)
+
 
 class IrsapClimaOptionsFlow(OptionsFlow):
-    """Polling interval and fan speeds."""
+    """Polling interval, room temperature sensor and fan speeds."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -203,6 +215,13 @@ class IrsapClimaOptionsFlow(OptionsFlow):
         def field(key: str, default: Any) -> vol.Required:
             return vol.Required(key, default=opts.get(key, default))
 
+        # Optional and without a default, so the sensor can be removed again
+        # (empty field = the unit's own AIR probe).
+        sensor = vol.Optional(
+            CONF_TEMPERATURE_SENSOR,
+            description={"suggested_value": opts.get(CONF_TEMPERATURE_SENSOR)},
+        )
+
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -210,6 +229,7 @@ class IrsapClimaOptionsFlow(OptionsFlow):
                     field(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL): vol.All(
                         vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=3600)
                     ),
+                    sensor: TEMPERATURE_SENSOR_SELECTOR,
                     field(CONF_FAN_AUTO_MIN, DEFAULT_FAN_AUTO_MIN): PERCENT,
                     field(CONF_FAN_AUTO_MAX, DEFAULT_FAN_AUTO_MAX): PERCENT,
                     field(CONF_FAN_AUTO_BAND, DEFAULT_FAN_AUTO_BAND): vol.All(
@@ -218,6 +238,8 @@ class IrsapClimaOptionsFlow(OptionsFlow):
                     field(CONF_FAN_SILENT, DEFAULT_FAN_SILENT): PERCENT,
                     field(CONF_FAN_NIGHT, DEFAULT_FAN_NIGHT): PERCENT,
                     field(CONF_FAN_MAX, DEFAULT_FAN_MAX): PERCENT,
+                    field(CONF_FAN_FORCED_MIN, DEFAULT_FAN_FORCED_MIN): PERCENT,
+                    field(CONF_FAN_FORCED_MEDIUM, DEFAULT_FAN_FORCED_MEDIUM): PERCENT,
                 }
             ),
         )

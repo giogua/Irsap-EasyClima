@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .api import ClimaClient
@@ -22,7 +23,12 @@ from .const import (
     DEFAULT_UNIT,
     DOMAIN,
 )
-from .coordinator import IrsapClimaConfigEntry, IrsapClimaCoordinator
+from .coordinator import (
+    STORAGE_VERSION,
+    IrsapClimaConfigEntry,
+    IrsapClimaCoordinator,
+    storage_key,
+)
 from .modbus import ModbusTcpClient
 from .services import async_setup_services
 
@@ -31,6 +37,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.CLIMATE,
+    Platform.FAN,
     Platform.SELECT,
     Platform.SENSOR,
     Platform.SWITCH,
@@ -102,12 +109,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: IrsapClimaConfigEntry) -
     )
     client = ClimaClient(modbus, entry.data.get(CONF_UNIT, DEFAULT_UNIT))
     coordinator = IrsapClimaCoordinator(hass, entry, client)
+    await coordinator.async_load()
     try:
         await coordinator.async_config_entry_first_refresh()
     except Exception:
         await client.async_close()
         raise
     entry.runtime_data = coordinator
+    coordinator.async_track_temperature_sensor()
+    entry.async_on_unload(coordinator.async_untrack_temperature_sensor)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
@@ -121,11 +131,17 @@ async def async_unload_entry(hass: HomeAssistant, entry: IrsapClimaConfigEntry) 
     return unloaded
 
 
+async def async_remove_entry(hass: HomeAssistant, entry: IrsapClimaConfigEntry) -> None:
+    """Delete the saved regulation state."""
+    await Store(hass, STORAGE_VERSION, storage_key(entry.entry_id)).async_remove()
+
+
 async def _async_update_listener(
     hass: HomeAssistant, entry: IrsapClimaConfigEntry
 ) -> None:
     """Apply new options without reconnecting (fan speeds are read live)."""
     coordinator = entry.runtime_data
+    coordinator.async_track_temperature_sensor()
     coordinator.update_interval = timedelta(
         seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
     )

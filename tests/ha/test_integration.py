@@ -275,3 +275,127 @@ def test_climate_uses_the_running_temperature_api() -> None:
         assert new <= members and not old & members
     else:
         assert old <= members and not new & members
+
+
+async def _set_sensor_option(hass: HomeAssistant, entry_id: str, sensor: str | None):
+    result = await hass.config_entries.options.async_init(entry_id)
+    user_input = {"temperature_sensor": sensor} if sensor else {}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    await hass.async_block_till_done()
+    await hass.config_entries.async_get_entry(entry_id).runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+
+async def test_external_temperature_sensor(
+    hass: HomeAssistant, fake: FakeClima
+) -> None:
+    # fake: winter, AIR probe 21.5, set point 21.0
+    entry_id = await _setup(hass, fake)
+    attrs = {"unit_of_measurement": "°C", "device_class": "temperature"}
+    hass.states.async_set("sensor.room", "23.0", attrs)
+    await _set_sensor_option(hass, entry_id, "sensor.room")
+
+    # the unit sees the room distance from the set point: 21 + 21.5 - 23
+    assert fake.regs[231] == 195
+    state = hass.states.get("climate.clima")
+    assert state.attributes["current_temperature"] == 23.0
+    assert state.attributes["temperature"] == 21.0
+    assert state.attributes["temperature_source"] == "external"
+    assert state.attributes["unit_setpoint"] == 19.5
+
+    # the climate shows the new room temperature at once
+    hass.states.async_set("sensor.room", "22.0", attrs)
+    await hass.async_block_till_done()
+    assert hass.states.get("climate.clima").attributes["current_temperature"] == 22.0
+
+    await hass.services.async_call(
+        "climate",
+        "set_temperature",
+        {"entity_id": "climate.clima", "temperature": 22.5},
+        blocking=True,
+    )
+    assert fake.regs[231] == 220  # 22.5 + 21.5 - 22
+    assert hass.states.get("climate.clima").attributes["temperature"] == 22.5
+
+    # sensor in Fahrenheit
+    hass.states.async_set("sensor.room", "71.6", {**attrs, "unit_of_measurement": "°F"})
+    await hass.config_entries.async_get_entry(entry_id).runtime_data.async_refresh()
+    assert fake.regs[231] == 220  # 22 °C: unchanged
+
+    # sensor unavailable: back to the AIR probe with the user's set point
+    hass.states.async_set("sensor.room", "unavailable", attrs)
+    await hass.config_entries.async_get_entry(entry_id).runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert fake.regs[231] == 225
+    state = hass.states.get("climate.clima")
+    assert state.attributes["current_temperature"] == 21.5
+    assert state.attributes["temperature_source"] == "internal"
+
+    # sensor back, then removed from the options
+    hass.states.async_set("sensor.room", "23.0", attrs)
+    await hass.config_entries.async_get_entry(entry_id).runtime_data.async_refresh()
+    assert fake.regs[231] == 210  # 22.5 + 21.5 - 23
+    await _set_sensor_option(hass, entry_id, None)
+    assert fake.regs[231] == 225
+    assert hass.states.get("climate.clima").attributes["temperature"] == 22.5
+
+
+async def test_forced_run(hass: HomeAssistant, fake: FakeClima) -> None:
+    # fake: winter, AIR probe 21.5 over the set point 21.0 -> no demand
+    await _setup(hass, fake)
+    await hass.services.async_call(
+        "climate", "turn_off", {"entity_id": "climate.clima"}, blocking=True
+    )
+    assert fake.regs[201] & 0x80
+
+    await hass.services.async_call(
+        "fan",
+        "turn_on",
+        {"entity_id": "fan.clima_forced_run", "preset_mode": "max"},
+        blocking=True,
+    )
+    assert not fake.regs[201] & 0x80  # switched on
+    assert fake.regs[231] == 280  # heating: set point at the upper limit
+    assert fake.regs[267] == fake.regs[268] == 100
+    state = hass.states.get("fan.clima_forced_run")
+    assert state.state == "on"
+    assert state.attributes["preset_mode"] == "max"
+    climate = hass.states.get("climate.clima")
+    assert climate.attributes["temperature"] == 21.0  # user's set point shown
+    assert climate.attributes["forced_run"] is True
+
+    await hass.services.async_call(
+        "fan",
+        "set_preset_mode",
+        {"entity_id": "fan.clima_forced_run", "preset_mode": "night"},
+        blocking=True,
+    )
+    assert fake.regs[267] == fake.regs[268] == 20
+
+    await hass.services.async_call(
+        "fan", "turn_off", {"entity_id": "fan.clima_forced_run"}, blocking=True
+    )
+    assert fake.regs[201] & 0x80  # back to standby, as before the forced run
+    assert fake.regs[231] == 210  # user's set point restored
+    assert hass.states.get("fan.clima_forced_run").state == "off"
+
+
+async def test_forced_run_ends_when_switched_off(
+    hass: HomeAssistant, fake: FakeClima
+) -> None:
+    await _setup(hass, fake)
+    await hass.services.async_call(
+        "fan", "turn_on", {"entity_id": "fan.clima_forced_run"}, blocking=True
+    )
+    assert hass.states.get("fan.clima_forced_run").attributes["preset_mode"] == "medium"
+    assert fake.regs[267] == 60
+    await hass.services.async_call(
+        "climate", "turn_off", {"entity_id": "climate.clima"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("fan.clima_forced_run").state == "off"
+    assert fake.regs[231] == 210
+    assert fake.regs[267] == 20

@@ -65,12 +65,12 @@ class IrsapClimaThermostat(IrsapClimaEntity, ClimateEntity):
         super().__init__(coordinator, "climate")
 
     def _air_temperature(self) -> float | None:
-        """Air temperature."""
-        return self.coordinator.data.air_temperature
+        """Room temperature: external sensor if configured, else the AIR probe."""
+        return self.coordinator.room_temperature
 
     def _setpoint(self) -> float | None:
-        """Set point."""
-        return self.coordinator.data.setpoint
+        """Set point wanted by the user (the unit may hold a compensated one)."""
+        return self.coordinator.target_setpoint
 
     if NATIVE_TEMPERATURE_API:
         native_current_temperature = property(_air_temperature)
@@ -122,10 +122,17 @@ class IrsapClimaThermostat(IrsapClimaEntity, ClimateEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Effective set point (may differ from the configured one)."""
-        data = self.coordinator.data
+        """Regulation details (the unit values may differ from the shown ones)."""
+        coordinator = self.coordinator
+        data = coordinator.data
         return {
             "effective_setpoint": data.setpoint_effective,
+            "unit_setpoint": data.setpoint,
+            "unit_air_temperature": data.air_temperature,
+            "temperature_source": (
+                "external" if coordinator.uses_external_sensor else "internal"
+            ),
+            "forced_run": coordinator.forced,
             "unit_standby": data.unit_standby,
             "forced_off": data.forced_off,
             "fan_target": data.supervisor_fan,
@@ -137,6 +144,7 @@ class IrsapClimaThermostat(IrsapClimaEntity, ClimateEntity):
 
     async def _apply_hvac_mode(self, hvac_mode: HVACMode) -> None:
         client = self.coordinator.client
+        self.coordinator.note_manual_power()
         if hvac_mode == HVACMode.OFF:
             await client.async_set_power(False)
             return
@@ -147,10 +155,12 @@ class IrsapClimaThermostat(IrsapClimaEntity, ClimateEntity):
 
     async def async_turn_on(self) -> None:
         """Switch on keeping the current season."""
+        self.coordinator.note_manual_power()
         await self._async_command(self.coordinator.client.async_set_power, True)
 
     async def async_turn_off(self) -> None:
-        """Standby."""
+        """Standby (also ends a forced run)."""
+        self.coordinator.note_manual_power()
         await self._async_command(self.coordinator.client.async_set_power, False)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
@@ -158,7 +168,7 @@ class IrsapClimaThermostat(IrsapClimaEntity, ClimateEntity):
         if (mode := kwargs.get(ATTR_HVAC_MODE)) is not None:
             await self._apply_hvac_mode(mode)
         if (temp := kwargs.get(ATTR_TEMPERATURE)) is not None:
-            await self._async_command(self.coordinator.client.async_set_setpoint, temp)
+            await self._async_command(self.coordinator.async_set_target, temp)
         else:
             await self.coordinator.async_refresh()
 

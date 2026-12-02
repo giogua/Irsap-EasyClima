@@ -15,6 +15,25 @@
         }
       }
     },
+    "fan": {
+      "forced_run": {
+        "default": "mdi:fan-plus",
+        "state": {
+          "off": "mdi:fan-off"
+        },
+        "state_attributes": {
+          "preset_mode": {
+            "default": "mdi:fan",
+            "state": {
+              "night": "mdi:weather-night",
+              "min": "mdi:fan-speed-1",
+              "medium": "mdi:fan-speed-2",
+              "max": "mdi:fan-speed-3"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
       "fan_speed": {
         "default": "mdi:fan"
