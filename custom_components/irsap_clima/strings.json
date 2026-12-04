@@ -178,10 +178,10 @@
         "name": "Set point"
       },
       "zone_program": {
-        "name": "Program",
+        "name": "Fan preset",
         "state": {
           "auto": "Auto",
-          "silent": "Silent",
+          "silent": "Min",
           "night": "Night",
           "max": "Max"
         }

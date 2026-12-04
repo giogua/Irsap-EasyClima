@@ -93,7 +93,7 @@ Home Assistant decodes the controller's polls and shows:
 | Device | Entities |
 |---|---|
 | controller | unit set point (as commanded), water temperature, season, unit on, fan speed command; diagnostic sensor with every register heard |
-| one per zone (CNT that answers) | room temperature, set point, program, zone on |
+| one per zone (CNT that answers) | room temperature, set point, fan preset (auto / min / night / max, as on the CNT), zone on |
 
 Zones appear automatically when their CNT panel is first heard. Entities become unavailable when a device stops answering for 3 minutes.
 

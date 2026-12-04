@@ -178,10 +178,10 @@
         "name": "Setpoint"
       },
       "zone_program": {
-        "name": "Programma",
+        "name": "Preset ventola",
         "state": {
           "auto": "Auto",
-          "silent": "Silenzioso",
+          "silent": "Minimo",
           "night": "Notte",
           "max": "Max"
         }
