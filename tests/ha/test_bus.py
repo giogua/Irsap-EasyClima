@@ -246,3 +246,16 @@ async def test_zone_thermostat(hass: HomeAssistant, plc: FakePlcBus) -> None:
     assert _value(hass, entry_id, "bus_fan_speed") == "45"
     assert plc.writes_outside_window == 0
     assert await hass.config_entries.async_unload(entry_id)
+
+
+def test_every_bus_entity_has_a_translated_name() -> None:
+    import json
+
+    from custom_components.irsap_clima import bus_entities
+
+    root = Path(__file__).parents[2] / "custom_components/irsap_clima"
+    strings = json.loads((root / "strings.json").read_text())["entity"]
+    for d in bus_entities.UNIT_SENSORS + bus_entities.ZONE_SENSORS:
+        assert "name" in strings["sensor"][d.translation_key], d.key
+    for d in bus_entities.UNIT_BINARY + bus_entities.ZONE_BINARY:
+        assert "name" in strings["binary_sensor"][d.translation_key], d.key

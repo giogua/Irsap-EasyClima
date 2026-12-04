@@ -109,9 +109,9 @@ REG_OUT, REG_STAT, REG_FAN, REG_ALARMS, REG_SP_REAL = 9, 104, 15, 105, 8
 
 def _temperature(key: str, register: int, **kw: Any) -> BusSensorDescription:
     kw.setdefault("state_class", SensorStateClass.MEASUREMENT)
+    kw.setdefault("translation_key", key)
     return BusSensorDescription(
         key=key,
-        translation_key=key,
         device_class=SensorDeviceClass.TEMPERATURE,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         suggested_display_precision=1,
@@ -164,6 +164,7 @@ UNIT_SENSORS += (
     _temperature(
         "bus_effective_setpoint",
         REG_SP_REAL,
+        translation_key="effective_setpoint",
         state_class=None,
         entity_category=EntityCategory.DIAGNOSTIC,
         polled=REG_SP_REAL,
