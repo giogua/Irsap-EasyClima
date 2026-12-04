@@ -93,13 +93,13 @@ Home Assistant decodes the controller's polls and shows:
 | Device | Entities |
 |---|---|
 | controller | unit set point (as commanded), water temperature, season, unit on, fan speed command; diagnostic sensor with every register heard |
-| one per zone (CNT that answers) | room temperature, set point, fan preset (auto / min / night / max, as on the CNT), zone on |
+| one per zone (CNT that answers) | **thermostat** (room temperature, set point, off or the season's mode, fan presets auto / min / night / max as on the CNT); room temperature, set point, fan preset, zone on |
 
 Zones appear automatically when their CNT panel is first heard. Entities become unavailable when a device stops answering for 3 minutes.
 
 ### Changing a zone
 
-The service `irsap_clima.set_zone` (zone, set point, on/off) changes a zone exactly as its CNT panel keys would: it writes the panel's set point (register 231) or standby bit (register 201), and the controller adopts the new value at its next poll. The controller stays the only regular master of the bus: Home Assistant transmits only for these writes, and only right after the controller has polled a zone address that never answers (a configured but absent CNT), while it waits for that reply. Each write is confirmed by the panel's echo and retried at most three times. Only zone panels and these two registers can be written; set points between 10 and 30 °C.
+Each zone thermostat, and the service `irsap_clima.set_zone` (zone, set point, on/off, fan preset), change a zone exactly as its CNT panel keys would: they write the panel's set point (register 231) or its standby bit and fan preset (register 201), and the controller adopts the new value at its next poll. The season (heating/cooling) stays on the controller's TGF panel: a zone thermostat offers off or the season's mode. The controller stays the only regular master of the bus: Home Assistant transmits only for these writes, and only right after the controller has polled a zone address that never answers (a configured but absent CNT), while it waits for that reply. Each write is confirmed by the panel's echo and retried at most three times. Only zone panels and these two registers can be written; set points between 10 and 30 °C.
 
 Without an absent zone address being polled there is no free window, and writes fail instead of risking a collision.
 
