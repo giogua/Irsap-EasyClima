@@ -34,12 +34,12 @@
         "description": "Gestisci un'unità CLIMA tramite il suo gateway, oppure ascolta il bus di una centralina EasyClima multizona.",
         "menu_options": {
           "unit": "Unità CLIMA (Home Assistant come supervisore)",
-          "bus": "Bus EasyClima multizona (solo ascolto)"
+          "bus": "Bus EasyClima multizona"
         }
       },
       "bus": {
         "title": "Bus EasyClima multizona",
-        "description": "Gateway in modalità trasparente (protocollo \"None\", 9600 8N1) collegato al bus RS485 della centralina multizona (morsetti RS485+ / RS485−). Home Assistant ascolta soltanto: non trasmette mai sul bus.",
+        "description": "Gateway in modalità trasparente (protocollo \"None\", 9600 8N1) collegato al bus RS485 della centralina multizona (morsetti RS485+ / RS485−). Home Assistant ascolta la centralina e trasmette solo quando modifichi una zona (setpoint, acceso/spento), nelle pause tra le sue interrogazioni, come farebbero i tasti del pannello di zona.",
         "data": {
           "host": "Indirizzo IP del gateway",
           "port": "Porta",
@@ -292,6 +292,28 @@
         "value": {
           "name": "Valore",
           "description": "Valore grezzo a 16 bit."
+        }
+      }
+    },
+    "set_zone": {
+      "name": "Imposta zona",
+      "description": "Modifica una zona del bus EasyClima multizona, come farebbero i tasti del suo pannello CNT: setpoint e/o acceso/spento.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bus multizona",
+          "description": "Facoltativo se è configurato un solo bus."
+        },
+        "zone": {
+          "name": "Zona",
+          "description": "Numero della zona (1-6)."
+        },
+        "temperature": {
+          "name": "Setpoint",
+          "description": "Nuovo setpoint (passi di 0,5 °C)."
+        },
+        "on": {
+          "name": "Accesa",
+          "description": "Accende o spegne la zona."
         }
       }
     }

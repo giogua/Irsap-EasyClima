@@ -12,7 +12,15 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .bus import BusListener, BusState
+from .bus import (
+    PRG_STANDBY,
+    REG_PRG,
+    REG_SETPOINT,
+    ZONE_FIRST,
+    BusListener,
+    BusState,
+    BusWriteError,
+)
 from .const import DEFAULT_BUS_PORT, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,3 +75,24 @@ class IrsapBusCoordinator(DataUpdateCoordinator[BusState]):
             and seen is not None
             and time.monotonic() - seen < STALE_AFTER
         )
+
+    async def async_set_zone(
+        self, zone: int, *, temperature: float | None = None, on: bool | None = None
+    ) -> None:
+        """Change a zone as its CNT panel keys would (one write per value)."""
+        unit = ZONE_FIRST + zone - 1
+        state = self.listener.state
+        if unit not in state.last_seen:
+            raise BusWriteError(f"zone {zone} has not been heard on the bus")
+        if temperature is not None:
+            value = round(temperature * 10)
+            if state.value(unit, REG_SETPOINT) != value:
+                await self.listener.async_write(unit, REG_SETPOINT, value)
+        if on is not None:
+            prg = state.value(unit, REG_PRG)
+            if prg is None:
+                raise BusWriteError(f"state of zone {zone} not known yet")
+            value = prg & ~PRG_STANDBY if on else prg | PRG_STANDBY
+            if value != prg:
+                await self.listener.async_write(unit, REG_PRG, value)
+        self.async_set_updated_data(state)

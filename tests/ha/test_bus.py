@@ -153,3 +153,19 @@ async def test_bus_errors(hass: HomeAssistant, gateway: FakeBusGateway) -> None:
             {CONF_HOST: "127.0.0.1", CONF_PORT: gateway.port, CONF_NAME: "x"},
         )
     assert result["errors"] == {"base": "no_traffic"}
+
+
+async def test_set_zone_needs_a_value(
+    hass: HomeAssistant, gateway: FakeBusGateway
+) -> None:
+    from homeassistant.exceptions import ServiceValidationError
+
+    result = await _start_bus_flow(hass)
+    await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_HOST: "127.0.0.1", CONF_PORT: gateway.port, CONF_NAME: "x"},
+    )
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "set_zone", {"zone": 2}, blocking=True)
+    assert gateway.received == b""

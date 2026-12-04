@@ -30,6 +30,9 @@ ATTR_CONFIG_ENTRY = "config_entry_id"
 ATTR_ADDRESS = "address"
 ATTR_VALUE = "value"
 ATTR_COUNT = "count"
+ATTR_ZONE = "zone"
+ATTR_TEMPERATURE = "temperature"
+ATTR_ON = "on"
 
 _ENTRY = vol.Optional(ATTR_CONFIG_ENTRY)
 
@@ -91,6 +94,49 @@ async def _write(call: ServiceCall) -> None:
     await coordinator.async_request_refresh()
 
 
+SET_ZONE_SCHEMA = vol.Schema(
+    {
+        _ENTRY: cv.string,
+        vol.Required(ATTR_ZONE): vol.All(vol.Coerce(int), vol.Range(1, 6)),
+        vol.Optional(ATTR_TEMPERATURE): vol.All(vol.Coerce(float), vol.Range(10, 30)),
+        vol.Optional(ATTR_ON): cv.boolean,
+    }
+)
+
+
+def _bus_entry(hass: HomeAssistant, call: ServiceCall):
+    entries = [
+        e
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.state is ConfigEntryState.LOADED and e.data.get(CONF_MODE) == MODE_BUS
+    ]
+    wanted = call.data.get(ATTR_CONFIG_ENTRY)
+    if wanted:
+        entries = [e for e in entries if e.entry_id == wanted]
+    if len(entries) != 1:
+        raise ServiceValidationError(
+            "Specify the config_entry_id of a loaded multizone bus entry"
+        )
+    return entries[0]
+
+
+async def _set_zone(call: ServiceCall) -> None:
+    from .bus import BusWriteError  # noqa: PLC0415
+
+    if ATTR_TEMPERATURE not in call.data and ATTR_ON not in call.data:
+        raise ServiceValidationError("Give a temperature, on, or both")
+    coordinator = _bus_entry(call.hass, call).runtime_data
+    temperature = call.data.get(ATTR_TEMPERATURE)
+    if temperature is not None:
+        temperature = round(temperature * 2) / 2  # CNT steps of 0.5 °C
+    try:
+        await coordinator.async_set_zone(
+            call.data[ATTR_ZONE], temperature=temperature, on=call.data.get(ATTR_ON)
+        )
+    except BusWriteError as err:
+        raise HomeAssistantError(f"Zone {call.data[ATTR_ZONE]}: {err}") from None
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the integration services."""
     hass.services.async_register(
@@ -101,3 +147,4 @@ def async_setup_services(hass: HomeAssistant) -> None:
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(DOMAIN, "write_register", _write, schema=WRITE_SCHEMA)
+    hass.services.async_register(DOMAIN, "set_zone", _set_zone, schema=SET_ZONE_SCHEMA)

@@ -34,12 +34,12 @@
         "description": "Supervise a CLIMA unit through its own gateway, or listen to the bus of an EasyClima multizone controller.",
         "menu_options": {
           "unit": "CLIMA unit (Home Assistant as supervisor)",
-          "bus": "EasyClima multizone bus (listen only)"
+          "bus": "EasyClima multizone bus"
         }
       },
       "bus": {
         "title": "EasyClima multizone bus",
-        "description": "Gateway in transparent mode (protocol \"None\", 9600 8N1) connected to the RS485 bus of the multizone controller (terminals RS485+ / RS485−). Home Assistant only listens: it never transmits on the bus.",
+        "description": "Gateway in transparent mode (protocol \"None\", 9600 8N1) connected to the RS485 bus of the multizone controller (terminals RS485+ / RS485−). Home Assistant listens to the controller and transmits only when you change a zone (set point, on/off), in the pauses of the controller's polling, as the zone panel keys would.",
         "data": {
           "host": "Gateway IP address",
           "port": "Port",
@@ -292,6 +292,28 @@
         "value": {
           "name": "Value",
           "description": "Raw 16-bit value."
+        }
+      }
+    },
+    "set_zone": {
+      "name": "Set zone",
+      "description": "Change a zone of an EasyClima multizone bus, as its CNT panel keys would: set point and/or on/off.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Multizone bus",
+          "description": "Optional when only one bus is configured."
+        },
+        "zone": {
+          "name": "Zone",
+          "description": "Zone number (1-6)."
+        },
+        "temperature": {
+          "name": "Set point",
+          "description": "New set point (steps of 0.5 °C)."
+        },
+        "on": {
+          "name": "On",
+          "description": "Switch the zone on or off."
         }
       }
     }

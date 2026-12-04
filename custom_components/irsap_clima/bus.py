@@ -4,8 +4,13 @@ On a multizone installation the Irsap controller (a Dixell iPRO PLC) is the
 Modbus RTU master of the RS485 bus: it polls the CLIMA unit (address 1) and
 the CNT zone panels (addresses 11-16).  A gateway in transparent mode on that
 bus lets Home Assistant *hear* the traffic.  This module decodes it and keeps
-the last known value of every register; it never transmits anything, so it
-cannot disturb the controller.
+the last known value of every register.
+
+It transmits only when asked to change a zone (on/off, set point), exactly as
+a person pressing the keys of the CNT panel: a single write (function 06) to
+the CNT, sent only right after the controller has polled a zone address that
+never answers.  The controller then waits for a reply that cannot come, so
+the bus is free; a write and the CNT echo take a fraction of that time.
 """
 
 from __future__ import annotations
@@ -41,6 +46,33 @@ PROGRAMS = {0: "auto", 1: "silent", 2: "night", 3: "max"}
 SEASONS = {0: "auto", 3: "winter", 5: "summer"}
 
 MAX_FRAME = 5 + 250 + 2
+
+# Writes allowed on the bus: only the zone panels, only these registers
+WRITABLE_REGISTERS = (REG_PRG, REG_SETPOINT)
+SETPOINT_MIN = 100  # 10.0 °C
+SETPOINT_MAX = 300  # 30.0 °C
+WRITE_ATTEMPTS = 3
+ECHO_TIMEOUT = 0.5  # s: the CNT echoes a write in well under 100 ms
+
+
+class BusWriteError(Exception):
+    """A write on the bus was not confirmed by the zone panel."""
+
+
+def write_frame(unit: int, register: int, value: int) -> bytes:
+    """Modbus RTU frame writing one register (function 06)."""
+    body = struct.pack(">BBHH", unit, FC_WRITE, register, value)
+    return body + struct.pack("<H", crc16(body))
+
+
+@dataclass
+class _Write:
+    unit: int
+    register: int
+    value: int
+    future: asyncio.Future[None]
+    attempts: int = 0
+    sent_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -181,7 +213,8 @@ class BusState:
 class BusListener:
     """Keep a TCP connection to the gateway and decode what it hears.
 
-    Read only: nothing is ever written to the socket.  On any error the
+    It transmits only for queued zone writes, each in a window where the
+    controller is waiting for an absent zone panel.  On any error the
     connection is closed and reopened after a growing delay.
     """
 
@@ -202,6 +235,9 @@ class BusListener:
         self._connect_timeout = connect_timeout
         self._idle_timeout = idle_timeout
         self._task: asyncio.Task[None] | None = None
+        self._writer: asyncio.StreamWriter | None = None
+        self._queue: list[_Write] = []
+        self._polled_at: dict[int, float] = {}  # unit -> last poll heard
 
     def start(self) -> None:
         """Start listening in the background."""
@@ -217,6 +253,97 @@ class BusListener:
                 await task
             except asyncio.CancelledError:
                 pass
+        for item in self._queue:
+            if not item.future.done():
+                item.future.set_exception(BusWriteError("listener stopped"))
+        self._queue.clear()
+
+    # ------------------------------------------------------------- writes
+
+    def absent_units(self) -> set[int]:
+        """Zone addresses the controller polls but that never answer."""
+        return {
+            unit
+            for unit in self._polled_at
+            if ZONE_FIRST <= unit <= ZONE_LAST and unit not in self.state.last_seen
+        }
+
+    async def async_write(
+        self, unit: int, register: int, value: int, timeout: float = 90.0
+    ) -> None:
+        """Write one register of a zone panel, as its keys would.
+
+        Waits for a free window on the bus and for the panel's echo.
+        """
+        if not ZONE_FIRST <= unit <= ZONE_LAST or unit not in self.state.last_seen:
+            raise BusWriteError(f"unit {unit} is not a zone panel heard on the bus")
+        if register not in WRITABLE_REGISTERS:
+            raise BusWriteError(f"register {register} is not writable")
+        if register == REG_SETPOINT and not SETPOINT_MIN <= value <= SETPOINT_MAX:
+            raise BusWriteError(f"set point {value / 10} °C out of range")
+        if not 0 <= value <= 0xFFFF:
+            raise BusWriteError(f"invalid value {value}")
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._queue.append(_Write(unit, register, value, future))
+        try:
+            await asyncio.wait_for(asyncio.shield(future), timeout)
+        except TimeoutError:
+            self._queue = [w for w in self._queue if w.future is not future]
+            raise BusWriteError(
+                "no free window on the bus (the controller must poll an absent "
+                "zone panel)"
+            ) from None
+
+    def _on_frame(self, frame: Frame, now: float) -> None:
+        """Track polls; confirm or send queued writes."""
+        p = frame.payload
+        if frame.function == FC_READ and len(p) == 4:
+            self._polled_at[frame.unit] = now
+        current = self._queue[0] if self._queue else None
+        if current is None:
+            return
+        if current.sent_at is not None:
+            echo = struct.pack(">HH", current.register, current.value)
+            if frame.unit == current.unit and frame.function == FC_WRITE and p == echo:
+                self._queue.pop(0)
+                if not current.future.done():
+                    current.future.set_result(None)
+                return
+            if now - current.sent_at < ECHO_TIMEOUT:
+                return
+            # no echo: try again in a later window, or give up
+            current.sent_at = None
+            if current.attempts >= WRITE_ATTEMPTS:
+                self._queue.pop(0)
+                if not current.future.done():
+                    current.future.set_exception(
+                        BusWriteError(f"zone panel {current.unit} did not confirm")
+                    )
+                return
+        if current.future.done():  # cancelled by the caller
+            self._queue.pop(0)
+            return
+        # A free window: the controller just polled a panel that never answers.
+        if (
+            frame.function == FC_READ
+            and len(p) == 4
+            and frame.unit in self.absent_units()
+            and self._writer is not None
+        ):
+            current.attempts += 1
+            current.sent_at = now
+            _LOGGER.debug(
+                "Writing unit %s register %s = %s (attempt %s)",
+                current.unit,
+                current.register,
+                current.value,
+                current.attempts,
+            )
+            self._writer.write(
+                write_frame(current.unit, current.register, current.value)
+            )
+
+    # ------------------------------------------------------------ listening
 
     async def _run(self) -> None:
         delay = 5.0
@@ -240,6 +367,7 @@ class BusListener:
         )
         parser = RtuStreamParser()
         try:
+            self._writer = writer
             self.connected = True
             _LOGGER.debug("Listening to the bus via %s:%s", self.host, self.port)
             self._on_change()
@@ -248,11 +376,16 @@ class BusListener:
                 if not data:
                     raise ConnectionError("connection closed by the gateway")
                 changed = False
+                now = time.monotonic()
                 for frame in parser.feed(data):
-                    changed |= self.state.apply(frame)
+                    changed |= self.state.apply(frame, now)
+                    self._on_frame(frame, now)
                 if changed:
                     self._on_change()
         finally:
+            self._writer = None
+            for item in self._queue:
+                item.sent_at = None  # resend after reconnecting
             writer.close()
             try:
                 await asyncio.wait_for(writer.wait_closed(), 1)
