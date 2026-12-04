@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -169,3 +170,65 @@ async def test_set_zone_needs_a_value(
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "set_zone", {"zone": 2}, blocking=True)
     assert gateway.received == b""
+
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+from fake_plc_bus import FakePlcBus  # noqa: E402
+
+
+@pytest.fixture
+async def plc(socket_enabled):
+    fake = FakePlcBus()
+    fake.port = await fake.start()
+    yield fake
+    await fake.stop()
+
+
+async def test_zone_thermostat(hass: HomeAssistant, plc: FakePlcBus) -> None:
+    result = await _start_bus_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_HOST: "127.0.0.1", CONF_PORT: plc.port, CONF_NAME: "Piano primo"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    entry_id = result["result"].entry_id
+    entity_id = None
+    for _ in range(100):
+        await hass.async_block_till_done()
+        entity_id = er.async_get(hass).async_get_entity_id(
+            "climate", DOMAIN, f"{entry_id}_zone2_zone_climate"
+        )
+        if entity_id and hass.states.get(entity_id).state not in (
+            "unavailable",
+            "unknown",
+        ):
+            break
+        await asyncio.sleep(0.02)
+    state = hass.states.get(entity_id)
+    assert state.state == "heat"  # zone on, winter on the controller
+    assert state.attributes["hvac_modes"] == ["off", "heat"]
+    assert state.attributes["current_temperature"] == 19.4
+    assert state.attributes["temperature"] == 17.0
+    assert state.attributes["fan_mode"] == "min"
+
+    async def call(service: str, **data) -> None:
+        await hass.services.async_call(
+            "climate", service, {"entity_id": entity_id, **data}, blocking=True
+        )
+        await hass.async_block_till_done()
+
+    await call("set_temperature", temperature=18.5)
+    assert plc.setpoint == 185
+    await call("set_fan_mode", fan_mode="night")
+    assert plc.prg == 0x02
+    await call("turn_off")
+    assert plc.prg == 0x82  # standby, preset kept
+    assert hass.states.get(entity_id).state == "off"
+    await call("set_hvac_mode", hvac_mode="heat")
+    assert plc.prg == 0x02
+    await hass.services.async_call(
+        DOMAIN, "set_zone", {"zone": 2, "preset": "max"}, blocking=True
+    )
+    assert plc.prg == 0x03
+    assert plc.writes_outside_window == 0  # always in the controller's pauses
+    assert await hass.config_entries.async_unload(entry_id)

@@ -33,6 +33,7 @@ ATTR_COUNT = "count"
 ATTR_ZONE = "zone"
 ATTR_TEMPERATURE = "temperature"
 ATTR_ON = "on"
+ATTR_PRESET = "preset"
 
 _ENTRY = vol.Optional(ATTR_CONFIG_ENTRY)
 
@@ -100,6 +101,7 @@ SET_ZONE_SCHEMA = vol.Schema(
         vol.Required(ATTR_ZONE): vol.All(vol.Coerce(int), vol.Range(1, 6)),
         vol.Optional(ATTR_TEMPERATURE): vol.All(vol.Coerce(float), vol.Range(10, 30)),
         vol.Optional(ATTR_ON): cv.boolean,
+        vol.Optional(ATTR_PRESET): vol.In(["auto", "min", "night", "max"]),
     }
 )
 
@@ -123,15 +125,18 @@ def _bus_entry(hass: HomeAssistant, call: ServiceCall):
 async def _set_zone(call: ServiceCall) -> None:
     from .bus import BusWriteError  # noqa: PLC0415
 
-    if ATTR_TEMPERATURE not in call.data and ATTR_ON not in call.data:
-        raise ServiceValidationError("Give a temperature, on, or both")
+    if not {ATTR_TEMPERATURE, ATTR_ON, ATTR_PRESET} & call.data.keys():
+        raise ServiceValidationError("Give a temperature, on and/or a preset")
     coordinator = _bus_entry(call.hass, call).runtime_data
     temperature = call.data.get(ATTR_TEMPERATURE)
     if temperature is not None:
         temperature = round(temperature * 2) / 2  # CNT steps of 0.5 °C
     try:
         await coordinator.async_set_zone(
-            call.data[ATTR_ZONE], temperature=temperature, on=call.data.get(ATTR_ON)
+            call.data[ATTR_ZONE],
+            temperature=temperature,
+            on=call.data.get(ATTR_ON),
+            preset=call.data.get(ATTR_PRESET),
         )
     except BusWriteError as err:
         raise HomeAssistantError(f"Zone {call.data[ATTR_ZONE]}: {err}") from None

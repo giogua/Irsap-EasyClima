@@ -16,7 +16,6 @@ from .api import ClimaClient
 from .const import (
     CONF_FRAMING,
     CONF_MODE,
-    MODE_BUS,
     CONF_SCAN_INTERVAL,
     CONF_UNIT,
     DEFAULT_FRAMING,
@@ -24,6 +23,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_UNIT,
     DOMAIN,
+    MODE_BUS,
 )
 from .coordinator import (
     STORAGE_VERSION,
@@ -36,7 +36,11 @@ from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-BUS_PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+BUS_PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.CLIMATE,
+    Platform.SENSOR,
+]
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,

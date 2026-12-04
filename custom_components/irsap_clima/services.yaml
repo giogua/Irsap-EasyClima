@@ -68,3 +68,12 @@ set_zone:
     "on":
       selector:
         boolean:
+    preset:
+      selector:
+        select:
+          options:
+            - auto
+            - min
+            - night
+            - max
+          translation_key: zone_preset

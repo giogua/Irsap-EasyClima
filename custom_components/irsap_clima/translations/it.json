@@ -126,6 +126,18 @@
             "name": "Accensione forzata"
           }
         }
+      },
+      "zone_climate": {
+        "state_attributes": {
+          "fan_mode": {
+            "state": {
+              "auto": "Auto",
+              "min": "Minimo",
+              "night": "Notte",
+              "max": "Max"
+            }
+          }
+        }
       }
     },
     "fan": {
@@ -297,7 +309,7 @@
     },
     "set_zone": {
       "name": "Imposta zona",
-      "description": "Modifica una zona del bus EasyClima multizona, come farebbero i tasti del suo pannello CNT: setpoint e/o acceso/spento.",
+      "description": "Modifica una zona del bus EasyClima multizona, come farebbero i tasti del suo pannello CNT: setpoint, acceso/spento e preset della ventola.",
       "fields": {
         "config_entry_id": {
           "name": "Bus multizona",
@@ -314,6 +326,10 @@
         "on": {
           "name": "Accesa",
           "description": "Accende o spegne la zona."
+        },
+        "preset": {
+          "name": "Preset ventola",
+          "description": "Preset della ventola come sul pannello di zona."
         }
       }
     }
@@ -323,6 +339,14 @@
       "options": {
         "tcp": "Modbus TCP (il gateway converte in RTU)",
         "rtu": "Modbus RTU su TCP (gateway trasparente)"
+      }
+    },
+    "zone_preset": {
+      "options": {
+        "auto": "Auto",
+        "min": "Minimo",
+        "night": "Notte",
+        "max": "Max"
       }
     }
   },

@@ -13,10 +13,12 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .bus import (
+    PRG_PRESET_MASK,
     PRG_STANDBY,
     REG_PRG,
     REG_SETPOINT,
     ZONE_FIRST,
+    ZONE_PRESETS,
     BusListener,
     BusState,
     BusWriteError,
@@ -77,9 +79,14 @@ class IrsapBusCoordinator(DataUpdateCoordinator[BusState]):
         )
 
     async def async_set_zone(
-        self, zone: int, *, temperature: float | None = None, on: bool | None = None
+        self,
+        zone: int,
+        *,
+        temperature: float | None = None,
+        on: bool | None = None,
+        preset: str | None = None,
     ) -> None:
-        """Change a zone as its CNT panel keys would (one write per value)."""
+        """Change a zone as its CNT panel keys would (one write per register)."""
         unit = ZONE_FIRST + zone - 1
         state = self.listener.state
         if unit not in state.last_seen:
@@ -88,11 +95,24 @@ class IrsapBusCoordinator(DataUpdateCoordinator[BusState]):
             value = round(temperature * 10)
             if state.value(unit, REG_SETPOINT) != value:
                 await self.listener.async_write(unit, REG_SETPOINT, value)
-        if on is not None:
+        if on is not None or preset is not None:
             prg = state.value(unit, REG_PRG)
             if prg is None:
                 raise BusWriteError(f"state of zone {zone} not known yet")
-            value = prg & ~PRG_STANDBY if on else prg | PRG_STANDBY
+            value = prg
+            if on is not None:
+                value = value & ~PRG_STANDBY if on else value | PRG_STANDBY
+            if preset is not None:
+                codes = {name: code for code, name in ZONE_PRESETS.items()}
+                if preset not in codes:
+                    raise BusWriteError(f"unknown preset {preset}")
+                value = (value & ~PRG_PRESET_MASK) | codes[preset]
             if value != prg:
                 await self.listener.async_write(unit, REG_PRG, value)
         self.async_set_updated_data(state)
+
+    def season(self) -> int | None:
+        """Season of the unit as commanded by the controller (register 233)."""
+        from .bus import REG_SEASON, UNIT_CLIMA  # noqa: PLC0415
+
+        return self.listener.state.value(UNIT_CLIMA, REG_SEASON)

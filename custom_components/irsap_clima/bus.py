@@ -42,7 +42,10 @@ REG_SEASON = 233  # 0 auto, 3 winter, 5 summer
 REG_SUP_FAN = 267  # supervisor fan speed, %
 
 PRG_STANDBY = 0x80
+PRG_PRESET_MASK = 0x03
 PROGRAMS = {0: "auto", 1: "silent", 2: "night", 3: "max"}
+# The same values as named on the CNT zone panel
+ZONE_PRESETS = {0: "auto", 1: "min", 2: "night", 3: "max"}
 SEASONS = {0: "auto", 3: "winter", 5: "summer"}
 
 MAX_FRAME = 5 + 250 + 2

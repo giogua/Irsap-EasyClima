@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import PROGRAMS, SEASON_AUTO, SEASON_SUMMER, SEASON_WINTER
+from .const import CONF_MODE, MODE_BUS
 from .coordinator import IrsapClimaConfigEntry, IrsapClimaCoordinator
 from .entity import IrsapClimaEntity
 
@@ -39,6 +40,11 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the climate entity."""
+    if entry.data.get(CONF_MODE) == MODE_BUS:
+        from .bus_climate import async_setup_bus_climate  # noqa: PLC0415
+
+        await async_setup_bus_climate(entry.runtime_data, async_add_entities)
+        return
     async_add_entities([IrsapClimaThermostat(entry.runtime_data)])
 
 

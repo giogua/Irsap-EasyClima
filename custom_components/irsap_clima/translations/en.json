@@ -126,6 +126,18 @@
             "name": "Forced run"
           }
         }
+      },
+      "zone_climate": {
+        "state_attributes": {
+          "fan_mode": {
+            "state": {
+              "auto": "Auto",
+              "min": "Min",
+              "night": "Night",
+              "max": "Max"
+            }
+          }
+        }
       }
     },
     "fan": {
@@ -297,7 +309,7 @@
     },
     "set_zone": {
       "name": "Set zone",
-      "description": "Change a zone of an EasyClima multizone bus, as its CNT panel keys would: set point and/or on/off.",
+      "description": "Change a zone of an EasyClima multizone bus, as its CNT panel keys would: set point, on/off and fan preset.",
       "fields": {
         "config_entry_id": {
           "name": "Multizone bus",
@@ -314,6 +326,10 @@
         "on": {
           "name": "On",
           "description": "Switch the zone on or off."
+        },
+        "preset": {
+          "name": "Fan preset",
+          "description": "Fan preset as on the zone panel."
         }
       }
     }
@@ -323,6 +339,14 @@
       "options": {
         "tcp": "Modbus TCP (gateway converts to RTU)",
         "rtu": "Modbus RTU over TCP (transparent gateway)"
+      }
+    },
+    "zone_preset": {
+      "options": {
+        "auto": "Auto",
+        "min": "Min",
+        "night": "Night",
+        "max": "Max"
       }
     }
   },
