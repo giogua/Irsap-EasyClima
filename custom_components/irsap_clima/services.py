@@ -20,7 +20,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from .const import DOMAIN
+from .const import CONF_MODE, DOMAIN, MODE_BUS
 from .coordinator import IrsapClimaConfigEntry
 from .modbus import ModbusError
 
@@ -54,6 +54,7 @@ def _entry(hass: HomeAssistant, call: ServiceCall) -> IrsapClimaConfigEntry:
         e
         for e in hass.config_entries.async_entries(DOMAIN)
         if e.state is ConfigEntryState.LOADED
+        and e.data.get(CONF_MODE) != MODE_BUS  # listen-only: never transmits
     ]
     wanted = call.data.get(ATTR_CONFIG_ENTRY)
     if wanted:

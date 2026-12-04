@@ -33,10 +33,19 @@ async def fake(socket_enabled):
     await unit.stop()
 
 
-async def _setup(hass: HomeAssistant, fake: FakeClima, unit: int = 1) -> str:
+async def _start_unit_flow(hass: HomeAssistant):
+    """Open the config flow and choose to supervise a unit."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
+    assert result["type"] is FlowResultType.MENU
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "unit"}
+    )
+
+
+async def _setup(hass: HomeAssistant, fake: FakeClima, unit: int = 1) -> str:
+    result = await _start_unit_flow(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {
@@ -104,9 +113,7 @@ async def test_full(hass: HomeAssistant, fake: FakeClima) -> None:
 
 
 async def test_errors(hass: HomeAssistant, fake: FakeClima) -> None:
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _start_unit_flow(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {

@@ -19,6 +19,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .api import ClimaClient
+from .bus import async_probe
 from .const import (
     CONF_FAN_AUTO_BAND,
     CONF_FAN_AUTO_MAX,
@@ -29,9 +30,11 @@ from .const import (
     CONF_FAN_NIGHT,
     CONF_FAN_SILENT,
     CONF_FRAMING,
+    CONF_MODE,
     CONF_SCAN_INTERVAL,
     CONF_TEMPERATURE_SENSOR,
     CONF_UNIT,
+    DEFAULT_BUS_PORT,
     DEFAULT_FAN_AUTO_BAND,
     DEFAULT_FAN_AUTO_MAX,
     DEFAULT_FAN_AUTO_MIN,
@@ -47,6 +50,8 @@ from .const import (
     DEFAULT_UNIT,
     DOMAIN,
     MIN_SCAN_INTERVAL,
+    MODE_BUS,
+    MODE_UNIT,
 )
 from .coordinator import IrsapClimaConfigEntry
 from .modbus import (
@@ -89,12 +94,72 @@ async def _validate(
     return {}
 
 
+async def _validate_bus(host: str, port: int) -> dict[str, str]:
+    """Check that the gateway answers and carries Modbus RTU traffic."""
+    try:
+        frames = await async_probe(host, port)
+    except (OSError, TimeoutError) as err:
+        _LOGGER.warning("Multizone bus setup: cannot connect: %r", err)
+        return {"base": "cannot_connect"}
+    except Exception:
+        _LOGGER.exception("Unexpected error probing %s:%s", host, port)
+        return {"base": "unknown"}
+    if frames == 0:
+        return {"base": "no_traffic"}
+    return {}
+
+
+def _bus_schema(host: str | None = None, port: int = DEFAULT_BUS_PORT) -> vol.Schema:
+    host_key = (
+        vol.Required(CONF_HOST, default=host) if host else vol.Required(CONF_HOST)
+    )
+    return vol.Schema(
+        {
+            host_key: str,
+            vol.Required(CONF_PORT, default=port): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=65535)
+            ),
+        }
+    )
+
+
 class IrsapClimaConfigFlow(ConfigFlow, domain=DOMAIN):
-    """One entry per unit (gateway + Modbus unit id)."""
+    """One entry per unit (gateway + Modbus unit id) or per multizone bus."""
 
     VERSION = 1
 
     async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose: supervise a unit, or listen to a multizone bus."""
+        return self.async_show_menu(step_id="user", menu_options=[MODE_UNIT, MODE_BUS])
+
+    async def async_step_bus(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Listen to the bus of an EasyClima multizone controller (read only)."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host = user_input[CONF_HOST].strip()
+            port = int(user_input[CONF_PORT])
+            await self.async_set_unique_id(f"bus:{host}:{port}")
+            self._abort_if_unique_id_configured()
+            errors = await _validate_bus(host, port)
+            if not errors:
+                return self.async_create_entry(
+                    title=user_input.get(CONF_NAME) or "EasyClima Multizona",
+                    data={CONF_MODE: MODE_BUS, CONF_HOST: host, CONF_PORT: port},
+                )
+        schema = _bus_schema().extend(
+            {vol.Required(CONF_NAME, default="EasyClima Multizona"): str}
+        )
+        return self.async_show_form(
+            step_id="bus",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            errors=errors,
+        )
+
+    async def async_step_unit(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Ask for the gateway address and the unit id."""
@@ -131,7 +196,7 @@ class IrsapClimaConfigFlow(ConfigFlow, domain=DOMAIN):
             }
         )
         return self.async_show_form(
-            step_id="user",
+            step_id="unit",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
             errors=errors,
         )
@@ -141,6 +206,8 @@ class IrsapClimaConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Change the gateway address or the unit id."""
         entry = self._get_reconfigure_entry()
+        if entry.data.get(CONF_MODE) == MODE_BUS:
+            return await self.async_step_reconfigure_bus(user_input)
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
@@ -186,6 +253,40 @@ class IrsapClimaConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
         )
+
+    async def async_step_reconfigure_bus(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the address of the gateway listening to the bus."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host = user_input[CONF_HOST].strip()
+            port = int(user_input[CONF_PORT])
+            new_id = f"bus:{host}:{port}"
+            await self.async_set_unique_id(new_id)
+            if new_id != entry.unique_id:
+                self._abort_if_unique_id_configured()
+            errors = await _validate_bus(host, port)
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    unique_id=new_id,
+                    data_updates={CONF_HOST: host, CONF_PORT: port},
+                )
+        return self.async_show_form(
+            step_id="reconfigure_bus",
+            data_schema=_bus_schema(
+                entry.data[CONF_HOST], entry.data.get(CONF_PORT, DEFAULT_BUS_PORT)
+            ),
+            errors=errors,
+        )
+
+    @classmethod
+    @callback
+    def async_supports_options_flow(cls, config_entry: IrsapClimaConfigEntry) -> bool:
+        """Listen-only bus entries have nothing to configure."""
+        return config_entry.data.get(CONF_MODE) != MODE_BUS
 
     @staticmethod
     @callback

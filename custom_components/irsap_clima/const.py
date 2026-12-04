@@ -49,3 +49,9 @@ CONF_TEMPERATURE_SENSOR: Final = "temperature_sensor"
 # over half a step, so it does not flip between two steps at every poll), °C
 SETPOINT_STEP: Final = 0.5
 SETPOINT_DEADBAND: Final = 0.35
+
+# Kind of config entry: a unit we supervise, or a multizone bus we listen to
+CONF_MODE: Final = "mode"
+MODE_UNIT: Final = "unit"
+MODE_BUS: Final = "bus"
+DEFAULT_BUS_PORT: Final = 4196

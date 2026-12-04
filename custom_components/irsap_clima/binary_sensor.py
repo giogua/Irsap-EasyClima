@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import ClimaData
+from .const import CONF_MODE, MODE_BUS
 from .coordinator import IrsapClimaConfigEntry
 from .entity import IrsapClimaEntity
 
@@ -91,6 +92,11 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up binary sensors."""
+    if entry.data.get(CONF_MODE) == MODE_BUS:
+        from .bus_entities import async_setup_bus_binary_sensors  # noqa: PLC0415
+
+        await async_setup_bus_binary_sensors(entry.runtime_data, async_add_entities)
+        return
     coordinator = entry.runtime_data
     async_add_entities(IrsapClimaBinarySensor(coordinator, d) for d in BINARY_SENSORS)
 

@@ -15,6 +15,8 @@ from homeassistant.helpers.typing import ConfigType
 from .api import ClimaClient
 from .const import (
     CONF_FRAMING,
+    CONF_MODE,
+    MODE_BUS,
     CONF_SCAN_INTERVAL,
     CONF_UNIT,
     DEFAULT_FRAMING,
@@ -33,6 +35,8 @@ from .modbus import ModbusTcpClient
 from .services import async_setup_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+BUS_PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
@@ -99,8 +103,26 @@ def _migrate_registry(hass: HomeAssistant, entry: IrsapClimaConfigEntry) -> None
             dev_reg.async_remove_device(device.id)
 
 
+def is_bus_entry(entry: IrsapClimaConfigEntry) -> bool:
+    """Whether the entry listens to a multizone bus instead of driving a unit."""
+    return entry.data.get(CONF_MODE) == MODE_BUS
+
+
+async def _async_setup_bus(hass: HomeAssistant, entry: IrsapClimaConfigEntry) -> bool:
+    """Listen to a multizone bus (read only)."""
+    from .bus_coordinator import IrsapBusCoordinator  # noqa: PLC0415
+
+    coordinator = IrsapBusCoordinator(hass, entry)
+    entry.runtime_data = coordinator
+    coordinator.start()
+    await hass.config_entries.async_forward_entry_setups(entry, BUS_PLATFORMS)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: IrsapClimaConfigEntry) -> bool:
-    """Set up a CLIMA unit from a config entry."""
+    """Set up a CLIMA unit (or a listen-only multizone bus) from a config entry."""
+    if is_bus_entry(entry):
+        return await _async_setup_bus(hass, entry)
     _migrate_registry(hass, entry)
     modbus = ModbusTcpClient(
         entry.data[CONF_HOST],
@@ -125,6 +147,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: IrsapClimaConfigEntry) -
 
 async def async_unload_entry(hass: HomeAssistant, entry: IrsapClimaConfigEntry) -> bool:
     """Unload a config entry."""
+    if is_bus_entry(entry):
+        unloaded = await hass.config_entries.async_unload_platforms(
+            entry, BUS_PLATFORMS
+        )
+        if unloaded:
+            await entry.runtime_data.async_stop()
+        return unloaded
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.client.async_close()

@@ -1,7 +1,19 @@
 {
   "config": {
     "step": {
-      "user": {
+      "reconfigure": {
+        "title": "Modifica connessione",
+        "data": {
+          "host": "Indirizzo IP del gateway",
+          "port": "Porta",
+          "unit_id": "Indirizzo Modbus dell'unità",
+          "framing": "Protocollo del gateway"
+        },
+        "data_description": {
+          "framing": "Modbus TCP: protocollo del gateway \"Modbus TCP to RTU\". RTU su TCP: protocollo \"None\" (trasparente), più affidabile sui gateway Waveshare."
+        }
+      },
+      "unit": {
         "title": "Irsap CLIMA",
         "description": "Gateway Modbus TCP collegato alla porta RS485 dell'unità CLIMA (jumper su RTU).",
         "data": {
@@ -17,23 +29,42 @@
           "framing": "Modbus TCP: protocollo del gateway \"Modbus TCP to RTU\". RTU su TCP: protocollo \"None\" (trasparente), più affidabile sui gateway Waveshare."
         }
       },
-      "reconfigure": {
-        "title": "Modifica connessione",
+      "user": {
+        "title": "Irsap EasyClima",
+        "description": "Gestisci un'unità CLIMA tramite il suo gateway, oppure ascolta il bus di una centralina EasyClima multizona.",
+        "menu_options": {
+          "unit": "Unità CLIMA (Home Assistant come supervisore)",
+          "bus": "Bus EasyClima multizona (solo ascolto)"
+        }
+      },
+      "bus": {
+        "title": "Bus EasyClima multizona",
+        "description": "Gateway in modalità trasparente (protocollo \"None\", 9600 8N1) collegato al bus RS485 della centralina multizona (morsetti RS485+ / RS485−). Home Assistant ascolta soltanto: non trasmette mai sul bus.",
         "data": {
           "host": "Indirizzo IP del gateway",
           "port": "Porta",
-          "unit_id": "Indirizzo Modbus dell'unità",
-          "framing": "Protocollo del gateway"
+          "name": "Nome"
         },
         "data_description": {
-          "framing": "Modbus TCP: protocollo del gateway \"Modbus TCP to RTU\". RTU su TCP: protocollo \"None\" (trasparente), più affidabile sui gateway Waveshare."
+          "port": "Porta TCP del gateway (4196 sui Waveshare)."
+        }
+      },
+      "reconfigure_bus": {
+        "title": "Cambia gateway",
+        "data": {
+          "host": "Indirizzo IP del gateway",
+          "port": "Porta"
+        },
+        "data_description": {
+          "port": "Porta TCP del gateway (4196 sui Waveshare)."
         }
       }
     },
     "error": {
       "cannot_connect": "Impossibile connettersi al gateway.",
       "no_response": "Il gateway risponde ma l'unità no: controlla i fili A/B, il jumper su RTU, la seriale (9600 8N1) e l'indirizzo dell'unità.",
-      "unknown": "Errore imprevisto, vedi il log."
+      "unknown": "Errore imprevisto, vedi il log.",
+      "no_traffic": "Connesso, ma nessun traffico Modbus ricevuto: controlla i fili A/B, che il gateway sia in modalità trasparente (protocollo \"None\", 9600 8N1) e che la centralina sia accesa."
     },
     "abort": {
       "already_configured": "Questa unità è già configurata.",
@@ -139,6 +170,41 @@
       },
       "registers": {
         "name": "Registri Modbus"
+      },
+      "zone_temperature": {
+        "name": "Temperatura"
+      },
+      "zone_setpoint": {
+        "name": "Setpoint"
+      },
+      "zone_program": {
+        "name": "Programma",
+        "state": {
+          "auto": "Auto",
+          "silent": "Silenzioso",
+          "night": "Notte",
+          "max": "Max"
+        }
+      },
+      "bus_unit_setpoint": {
+        "name": "Setpoint unità"
+      },
+      "bus_water_temperature": {
+        "name": "Temperatura acqua"
+      },
+      "bus_season": {
+        "name": "Stagione",
+        "state": {
+          "auto": "Automatica",
+          "winter": "Inverno",
+          "summer": "Estate"
+        }
+      },
+      "bus_supervisor_fan": {
+        "name": "Comando velocità ventola"
+      },
+      "bus_registers": {
+        "name": "Registri bus"
       }
     },
     "binary_sensor": {
@@ -168,6 +234,12 @@
       },
       "forced_off": {
         "name": "Spegnimento forzato (supervisore)"
+      },
+      "zone_on": {
+        "name": "Zona accesa"
+      },
+      "bus_unit_on": {
+        "name": "Unità accesa"
       }
     },
     "switch": {
@@ -230,6 +302,11 @@
         "tcp": "Modbus TCP (il gateway converte in RTU)",
         "rtu": "Modbus RTU su TCP (gateway trasparente)"
       }
+    }
+  },
+  "device": {
+    "zone": {
+      "name": "Zona {zone}"
     }
   }
 }

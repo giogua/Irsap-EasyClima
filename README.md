@@ -81,6 +81,22 @@ The **Forced run** fan entity makes the unit run regardless of the temperature, 
 
 During a forced run the integration puts the unit set point at the limit of the season (maximum when heating, minimum when cooling; with the automatic season the direction comes from the active mode or the water temperature), so the thermal demand never ends. Switching the forced run off restores your set point and the normal regulation; if the forced run had switched the unit on, the unit goes back to standby. Switching the unit off from the thermostat also ends the forced run. The state survives a Home Assistant restart.
 
+## EasyClima multizone (listen only)
+
+On a multizone installation the Irsap controller (Dixell iPRO PLC in the EasyClima Multizona panel) is the Modbus master of the RS485 bus that links the CLIMA unit (address 1) and the CNT zone panels (addresses 11-16). The integration can **listen** to that bus without disturbing it:
+
+- connect a gateway in transparent mode (Waveshare: protocol **None**, multi-host **No**, 9600 8N1, TCP server) to the panel terminals **RS485+ → A**, **RS485− → B**, in parallel with the existing bus;
+- add the integration and choose **EasyClima multizone bus (listen only)**, then enter the gateway address.
+
+Home Assistant never transmits on the bus. It decodes the controller's polls and shows:
+
+| Device | Entities |
+|---|---|
+| controller | unit set point (as commanded), water temperature, season, unit on, fan speed command; diagnostic sensor with every register heard |
+| one per zone (CNT that answers) | room temperature, set point, program, zone on |
+
+Zones appear automatically when their CNT panel is first heard. Entities become unavailable when a device stops answering for 3 minutes.
+
 ## Installation (HACS)
 
 1. HACS → ⋮ → *Custom repositories* → `https://github.com/giogua/Irsap-EasyClima`, category **Integration**.

@@ -1,7 +1,19 @@
 {
   "config": {
     "step": {
-      "user": {
+      "reconfigure": {
+        "title": "Change connection",
+        "data": {
+          "host": "Gateway IP address",
+          "port": "Port",
+          "unit_id": "Modbus unit id",
+          "framing": "Gateway protocol"
+        },
+        "data_description": {
+          "framing": "Modbus TCP: gateway protocol set to \"Modbus TCP to RTU\". RTU over TCP: gateway protocol \"None\" (transparent), more robust on Waveshare gateways."
+        }
+      },
+      "unit": {
         "title": "Irsap CLIMA",
         "description": "Modbus TCP gateway connected to the RS485 port of the CLIMA unit (jumper on RTU).",
         "data": {
@@ -17,23 +29,42 @@
           "framing": "Modbus TCP: gateway protocol set to \"Modbus TCP to RTU\". RTU over TCP: gateway protocol \"None\" (transparent), more robust on Waveshare gateways."
         }
       },
-      "reconfigure": {
-        "title": "Change connection",
+      "user": {
+        "title": "Irsap EasyClima",
+        "description": "Supervise a CLIMA unit through its own gateway, or listen to the bus of an EasyClima multizone controller.",
+        "menu_options": {
+          "unit": "CLIMA unit (Home Assistant as supervisor)",
+          "bus": "EasyClima multizone bus (listen only)"
+        }
+      },
+      "bus": {
+        "title": "EasyClima multizone bus",
+        "description": "Gateway in transparent mode (protocol \"None\", 9600 8N1) connected to the RS485 bus of the multizone controller (terminals RS485+ / RS485−). Home Assistant only listens: it never transmits on the bus.",
         "data": {
           "host": "Gateway IP address",
           "port": "Port",
-          "unit_id": "Modbus unit id",
-          "framing": "Gateway protocol"
+          "name": "Name"
         },
         "data_description": {
-          "framing": "Modbus TCP: gateway protocol set to \"Modbus TCP to RTU\". RTU over TCP: gateway protocol \"None\" (transparent), more robust on Waveshare gateways."
+          "port": "TCP port of the gateway (4196 on Waveshare)."
+        }
+      },
+      "reconfigure_bus": {
+        "title": "Change gateway",
+        "data": {
+          "host": "Gateway IP address",
+          "port": "Port"
+        },
+        "data_description": {
+          "port": "TCP port of the gateway (4196 on Waveshare)."
         }
       }
     },
     "error": {
       "cannot_connect": "Cannot connect to the gateway.",
       "no_response": "The gateway answers but the unit does not: check A/B wiring, the RTU jumper, serial settings (9600 8N1) and the unit id.",
-      "unknown": "Unexpected error, see the log."
+      "unknown": "Unexpected error, see the log.",
+      "no_traffic": "Connected, but no Modbus traffic heard: check A/B wiring, that the gateway is in transparent mode (protocol \"None\", 9600 8N1) and that the controller is powered."
     },
     "abort": {
       "already_configured": "This unit is already configured.",
@@ -139,6 +170,41 @@
       },
       "registers": {
         "name": "Modbus registers"
+      },
+      "zone_temperature": {
+        "name": "Temperature"
+      },
+      "zone_setpoint": {
+        "name": "Set point"
+      },
+      "zone_program": {
+        "name": "Program",
+        "state": {
+          "auto": "Auto",
+          "silent": "Silent",
+          "night": "Night",
+          "max": "Max"
+        }
+      },
+      "bus_unit_setpoint": {
+        "name": "Unit set point"
+      },
+      "bus_water_temperature": {
+        "name": "Water temperature"
+      },
+      "bus_season": {
+        "name": "Season",
+        "state": {
+          "auto": "Automatic",
+          "winter": "Winter",
+          "summer": "Summer"
+        }
+      },
+      "bus_supervisor_fan": {
+        "name": "Fan speed command"
+      },
+      "bus_registers": {
+        "name": "Bus registers"
       }
     },
     "binary_sensor": {
@@ -168,6 +234,12 @@
       },
       "forced_off": {
         "name": "Forced off (supervisor)"
+      },
+      "zone_on": {
+        "name": "Zone on"
+      },
+      "bus_unit_on": {
+        "name": "Unit on"
       }
     },
     "switch": {
@@ -230,6 +302,11 @@
         "tcp": "Modbus TCP (gateway converts to RTU)",
         "rtu": "Modbus RTU over TCP (transparent gateway)"
       }
+    }
+  },
+  "device": {
+    "zone": {
+      "name": "Zone {zone}"
     }
   }
 }

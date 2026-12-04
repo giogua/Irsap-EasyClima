@@ -31,6 +31,7 @@ from .api import (
     REG_WEB,
     ClimaData,
 )
+from .const import CONF_MODE, MODE_BUS
 from .coordinator import IrsapClimaConfigEntry
 from .entity import IrsapClimaEntity
 
@@ -123,6 +124,11 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up sensors."""
+    if entry.data.get(CONF_MODE) == MODE_BUS:
+        from .bus_entities import async_setup_bus_sensors  # noqa: PLC0415
+
+        await async_setup_bus_sensors(entry.runtime_data, async_add_entities)
+        return
     coordinator = entry.runtime_data
     async_add_entities(IrsapClimaSensor(coordinator, desc) for desc in SENSORS)
 

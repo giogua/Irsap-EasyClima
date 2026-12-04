@@ -49,6 +49,18 @@
       },
       "water_temperature": {
         "default": "mdi:coolant-temperature"
+      },
+      "zone_program": {
+        "default": "mdi:fan-auto"
+      },
+      "bus_season": {
+        "default": "mdi:sun-snowflake-variant"
+      },
+      "bus_supervisor_fan": {
+        "default": "mdi:fan"
+      },
+      "bus_registers": {
+        "default": "mdi:format-list-numbered"
       }
     },
     "binary_sensor": {
@@ -60,6 +72,12 @@
       },
       "antifreeze": {
         "default": "mdi:snowflake-melt"
+      },
+      "zone_on": {
+        "default": "mdi:power"
+      },
+      "bus_unit_on": {
+        "default": "mdi:power"
       }
     },
     "switch": {
