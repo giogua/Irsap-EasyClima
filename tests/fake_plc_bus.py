@@ -16,6 +16,10 @@ _spec.loader.exec_module(_mod)
 crc16 = _mod.crc16
 
 
+def bus_crc_ok(data: bytes) -> bool:
+    return crc16(data[:6]) == int.from_bytes(data[6:8], "little")
+
+
 def _rtu(unit: int, body: bytes) -> bytes:
     frame = bytes([unit]) + body
     return frame + crc16(frame).to_bytes(2, "little")
@@ -34,6 +38,9 @@ class FakePlcBus:
         self.prg = 1
         self.air = 194
         self.season = 3  # winter
+        # unit state registers, not polled by the controller
+        self.unit_regs = {8: 400, 9: 0b1001, 15: 45, 104: 0x0002, 105: 0}
+        self.reads: list[int] = []
         self.received: list[tuple[float, bytes]] = []
         self.last_absent_poll: float | None = None
         self.writes_outside_window = 0
@@ -55,9 +62,15 @@ class FakePlcBus:
                 if self.last_absent_poll is None or now - self.last_absent_poll > 0.1:
                     self.writes_outside_window += 1
                 unit, fc, reg, value = struct.unpack(">BBHH", data[:6])
-                assert fc == 6 and crc16(data[:6]) == int.from_bytes(
-                    data[6:8], "little"
-                )
+                assert bus_crc_ok(data)
+                if fc == 3:
+                    self.reads.append(reg)
+                    if unit == 1 and reg in self.unit_regs:
+                        writer.write(
+                            _rtu(1, struct.pack(">BBH", 3, 2, self.unit_regs[reg]))
+                        )
+                    continue
+                assert fc == 6
                 if reg == 231:
                     self.setpoint = value
                 elif reg == 201:

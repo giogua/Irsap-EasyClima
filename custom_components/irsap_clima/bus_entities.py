@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
@@ -82,6 +83,7 @@ class BusSensorDescription(SensorEntityDescription):
     """Sensor read from one register of one device."""
 
     value_fn: ValueFn
+    polled: int | None = None  # register we read ourselves: fresh or unavailable
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -89,6 +91,20 @@ class BusBinaryDescription(BinarySensorEntityDescription):
     """Binary sensor read from one register of one device."""
 
     value_fn: Callable[[BusState, int], bool | None]
+    polled: int | None = None
+
+
+def _bit(register: int, mask: int, invert: bool = False):
+    def get(state: BusState, unit: int) -> bool | None:
+        raw = state.value(unit, register)
+        if raw is None:
+            return None
+        return not raw & mask if invert else bool(raw & mask)
+
+    return get
+
+
+REG_OUT, REG_STAT, REG_FAN, REG_ALARMS, REG_SP_REAL = 9, 104, 15, 105, 8
 
 
 def _temperature(key: str, register: int, **kw: Any) -> BusSensorDescription:
@@ -136,9 +152,62 @@ UNIT_SENSORS = (
         value_fn=_raw(REG_SUP_FAN),
     ),
 )
+UNIT_SENSORS += (
+    BusSensorDescription(
+        key="bus_fan_speed",
+        translation_key="fan_speed",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_raw(REG_FAN),
+        polled=REG_FAN,
+    ),
+    _temperature(
+        "bus_effective_setpoint",
+        REG_SP_REAL,
+        state_class=None,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        polled=REG_SP_REAL,
+    ),
+)
 UNIT_BINARY = (
     BusBinaryDescription(
         key="bus_unit_on", translation_key="bus_unit_on", value_fn=_is_on
+    ),
+    BusBinaryDescription(
+        key="bus_running",
+        translation_key="running",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        value_fn=_bit(REG_STAT, 1 << 11, invert=True),
+        polled=REG_STAT,
+    ),
+    BusBinaryDescription(
+        key="bus_water_valve",
+        translation_key="water_valve",
+        device_class=BinarySensorDeviceClass.OPENING,
+        value_fn=_bit(REG_OUT, 1 << 0),
+        polled=REG_OUT,
+    ),
+    BusBinaryDescription(
+        key="bus_heat_request",
+        translation_key="heat_request",
+        device_class=BinarySensorDeviceClass.HEAT,
+        value_fn=_bit(REG_OUT, 1 << 3),
+        polled=REG_OUT,
+    ),
+    BusBinaryDescription(
+        key="bus_cooling_request",
+        translation_key="cooling_request",
+        value_fn=_bit(REG_OUT, 1 << 2),
+        polled=REG_OUT,
+    ),
+    BusBinaryDescription(
+        key="bus_alarm",
+        translation_key="alarm",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value_fn=lambda state, unit: (
+            None if (raw := state.value(unit, REG_ALARMS)) is None else raw != 0
+        ),
+        polled=REG_ALARMS,
     ),
 )
 
@@ -191,6 +260,9 @@ class BusEntity(CoordinatorEntity[IrsapBusCoordinator]):
     @property
     def available(self) -> bool:
         """Available while the device keeps answering on the bus."""
+        polled = getattr(self.entity_description, "polled", None)
+        if polled is not None:
+            return self.coordinator.register_fresh(self._unit, polled)
         return self.coordinator.device_alive(self._unit)
 
 

@@ -231,4 +231,18 @@ async def test_zone_thermostat(hass: HomeAssistant, plc: FakePlcBus) -> None:
     )
     assert plc.prg == 0x03
     assert plc.writes_outside_window == 0  # always in the controller's pauses
+
+    # the unit's own state, read by us in the same pauses
+    coordinator = hass.config_entries.async_get_entry(entry_id).runtime_data
+    coordinator._async_start_poll()
+    await coordinator._poll_task
+    await hass.async_block_till_done()
+    assert sorted(plc.reads) == [8, 9, 15, 104, 105]
+    assert _value(hass, entry_id, "bus_water_valve") == "on"
+    assert _value(hass, entry_id, "bus_heat_request") == "on"
+    assert _value(hass, entry_id, "bus_cooling_request") == "off"
+    assert _value(hass, entry_id, "bus_running") == "on"
+    assert _value(hass, entry_id, "bus_alarm") == "off"
+    assert _value(hass, entry_id, "bus_fan_speed") == "45"
+    assert plc.writes_outside_window == 0
     assert await hass.config_entries.async_unload(entry_id)

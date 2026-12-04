@@ -170,3 +170,26 @@ async def test_no_free_window_no_write():
     finally:
         await listener.stop()
         await fake.stop()
+
+
+async def test_unit_state_reads_in_free_windows():
+    fake = FakePlcBus()
+    listener = await _listener_on(fake)
+    for _ in range(100):  # the unit answers the controller's season poll
+        await asyncio.sleep(0.02)
+        if 1 in listener.state.last_seen:
+            break
+    try:
+        assert await listener.async_read(1, 9, timeout=5) == 0b1001
+        assert await listener.async_read(1, 15, timeout=5) == 45
+        assert listener.state.value(1, 9) == 0b1001
+        assert listener.state.age(1, 15) < 5
+        assert fake.reads == [9, 15]
+        assert fake.writes_outside_window == 0
+        for unit, reg in ((1, 231), (1, 201), (12, 9)):  # not allowed
+            with pytest.raises(bus.BusWriteError):
+                await listener.async_read(unit, reg, timeout=1)
+        assert fake.reads == [9, 15]
+    finally:
+        await listener.stop()
+        await fake.stop()

@@ -52,6 +52,10 @@ MAX_FRAME = 5 + 250 + 2
 
 # Writes allowed on the bus: only the zone panels, only these registers
 WRITABLE_REGISTERS = (REG_PRG, REG_SETPOINT)
+# Reads allowed on the bus: only the unit, only its state registers (the
+# controller does not poll them): effective set point, outputs, fan speed,
+# status and alarms.
+READABLE_REGISTERS = (8, 9, 15, 104, 105)
 SETPOINT_MIN = 100  # 10.0 °C
 SETPOINT_MAX = 300  # 30.0 °C
 WRITE_ATTEMPTS = 3
@@ -59,7 +63,7 @@ ECHO_TIMEOUT = 0.5  # s: the CNT echoes a write in well under 100 ms
 
 
 class BusWriteError(Exception):
-    """A write on the bus was not confirmed by the zone panel."""
+    """A request on the bus was refused or not answered."""
 
 
 def write_frame(unit: int, register: int, value: int) -> bytes:
@@ -68,14 +72,44 @@ def write_frame(unit: int, register: int, value: int) -> bytes:
     return body + struct.pack("<H", crc16(body))
 
 
+def read_frame(unit: int, register: int) -> bytes:
+    """Modbus RTU frame reading one register (function 03)."""
+    body = struct.pack(">BBHH", unit, FC_READ, register, 1)
+    return body + struct.pack("<H", crc16(body))
+
+
 @dataclass
 class _Write:
     unit: int
     register: int
-    value: int
-    future: asyncio.Future[None]
+    value: int | None  # None: a read
+    future: asyncio.Future[int | None]
     attempts: int = 0
     sent_at: float | None = None
+
+    @property
+    def is_read(self) -> bool:
+        return self.value is None
+
+    def frame(self) -> bytes:
+        if self.value is None:
+            return read_frame(self.unit, self.register)
+        return write_frame(self.unit, self.register, self.value)
+
+    def answered_by(self, frame: Frame) -> int | None:
+        """The value confirmed by this frame, or None."""
+        p = frame.payload
+        if frame.unit != self.unit:
+            return None
+        if self.value is None:
+            if frame.function == FC_READ and len(p) == 3 and p[0] == 2:
+                return struct.unpack(">H", p[1:])[0]
+            return None
+        if frame.function == FC_WRITE and p == struct.pack(
+            ">HH", self.register, self.value
+        ):
+            return self.value
+        return None
 
 
 @dataclass(frozen=True)
@@ -154,6 +188,7 @@ class BusState:
     """Last known register values per device, as heard on the bus."""
 
     registers: dict[int, dict[int, int]] = field(default_factory=dict)
+    updated: dict[tuple[int, int], float] = field(default_factory=dict)
     last_seen: dict[int, float] = field(default_factory=dict)  # answers only
     frames: int = 0
     last_frame: float | None = None
@@ -171,7 +206,13 @@ class BusState:
             if ZONE_FIRST <= u <= ZONE_LAST
         ]
 
+    def age(self, unit: int, register: int) -> float | None:
+        """Seconds since a register was last heard, None if never."""
+        at = self.updated.get((unit, register))
+        return None if at is None else time.monotonic() - at
+
     def _set(self, unit: int, register: int, value: int) -> bool:
+        self.updated[(unit, register)] = time.monotonic()
         regs = self.registers.setdefault(unit, {})
         if regs.get(register) == value:
             return False
@@ -241,6 +282,7 @@ class BusListener:
         self._writer: asyncio.StreamWriter | None = None
         self._queue: list[_Write] = []
         self._polled_at: dict[int, float] = {}  # unit -> last poll heard
+        self._changed = False
 
     def start(self) -> None:
         """Start listening in the background."""
@@ -286,10 +328,40 @@ class BusListener:
             raise BusWriteError(f"set point {value / 10} °C out of range")
         if not 0 <= value <= 0xFFFF:
             raise BusWriteError(f"invalid value {value}")
-        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        self._queue.append(_Write(unit, register, value, future))
+        await self._submit(unit, register, value, timeout, first=True)
+
+    async def async_read(self, unit: int, register: int, timeout: float = 30.0) -> int:
+        """Read one state register of the unit, in a free window."""
+        if unit != UNIT_CLIMA or register not in READABLE_REGISTERS:
+            raise BusWriteError(f"unit {unit} register {register} is not readable")
+        value = await self._submit(unit, register, None, timeout, first=False)
+        assert value is not None
+        return value
+
+    @property
+    def busy(self) -> bool:
+        """Whether requests are waiting for a window."""
+        return bool(self._queue)
+
+    async def _submit(
+        self,
+        unit: int,
+        register: int,
+        value: int | None,
+        timeout: float,
+        *,
+        first: bool,
+    ) -> int | None:
+        future: asyncio.Future[int | None] = asyncio.get_running_loop().create_future()
+        item = _Write(unit, register, value, future)
+        if first and self._queue and self._queue[0].sent_at is None:
+            self._queue.insert(0, item)  # a write goes before pending reads
+        elif first and self._queue:
+            self._queue.insert(1, item)
+        else:
+            self._queue.append(item)
         try:
-            await asyncio.wait_for(asyncio.shield(future), timeout)
+            return await asyncio.wait_for(asyncio.shield(future), timeout)
         except TimeoutError:
             self._queue = [w for w in self._queue if w.future is not future]
             raise BusWriteError(
@@ -306,11 +378,15 @@ class BusListener:
         if current is None:
             return
         if current.sent_at is not None:
-            echo = struct.pack(">HH", current.register, current.value)
-            if frame.unit == current.unit and frame.function == FC_WRITE and p == echo:
+            answer = current.answered_by(frame)
+            if answer is not None:
                 self._queue.pop(0)
+                if current.is_read:
+                    self.state.last_seen[current.unit] = now
+                    if self.state._set(current.unit, current.register, answer):
+                        self._changed = True
                 if not current.future.done():
-                    current.future.set_result(None)
+                    current.future.set_result(answer)
                 return
             if now - current.sent_at < ECHO_TIMEOUT:
                 return
@@ -320,7 +396,7 @@ class BusListener:
                 self._queue.pop(0)
                 if not current.future.done():
                     current.future.set_exception(
-                        BusWriteError(f"zone panel {current.unit} did not confirm")
+                        BusWriteError(f"unit {current.unit} did not answer")
                     )
                 return
         if current.future.done():  # cancelled by the caller
@@ -336,15 +412,14 @@ class BusListener:
             current.attempts += 1
             current.sent_at = now
             _LOGGER.debug(
-                "Writing unit %s register %s = %s (attempt %s)",
+                "%s unit %s register %s%s (attempt %s)",
+                "Reading" if current.is_read else "Writing",
                 current.unit,
                 current.register,
-                current.value,
+                "" if current.is_read else f" = {current.value}",
                 current.attempts,
             )
-            self._writer.write(
-                write_frame(current.unit, current.register, current.value)
-            )
+            self._writer.write(current.frame())
 
     # ------------------------------------------------------------ listening
 
@@ -383,7 +458,8 @@ class BusListener:
                 for frame in parser.feed(data):
                     changed |= self.state.apply(frame, now)
                     self._on_frame(frame, now)
-                if changed:
+                if changed or self._changed:
+                    self._changed = False
                     self._on_change()
         finally:
             self._writer = None
